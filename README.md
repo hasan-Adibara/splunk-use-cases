@@ -75,6 +75,55 @@ Each component has a signature failure, and most of them are silent by nature, w
 
 The least glamorous section is the retirement note: the conditions under which a use case should be turned off. Data sources get decommissioned, telemetry schemas change, techniques fall out of relevance for an environment. A use case running against dead data is noise in the audit and false confidence in the review. Retirement also has a licensing dimension nobody budgets for: search concurrency and scheduled-search slots are finite Splunk resources, and every zombie use case occupies capacity a live one needs. The tell in most environments is a healthy use case being throttled or staggered into useless cadence while dead ones run on schedule without complaint. A use case that retires cleanly after doing its job is a success story, and treating it as one is what keeps the portfolio honest enough to prune again next quarter.
 
+## The dialectic: the strongest argument for a big detection portfolio, then the attack
+
+State the defense better than the framework vendors do. A broad, standardized detection portfolio -- MITRE-mapped, risk-scored, deployed across every endpoint and identity log source -- is how a SOC converts headcount into coverage: without breadth,,.
+
+The bypass evolution, which is the triage tax compounding. Generation one: the portfolio is broad and every rule fires liberally; analysts drown, and the defense dies not by being wrong but by being unaffordable. Generation two: the SOC tunes aggressively -- suppressions, thresholds, allowlists -- and the adversary's evolution is to look exactly like the allowlist: living-off-the-land behaviors, admin tooling, service accounts. Generation three: RBA is adopted to smooth the noise, and adversaries respond by keeping each individual signal below threshold -- low-and-slow tradecraft is effectively an attack on the accumulation model itself. Where does the defense genuinely hold? Where the pipeline beneath the rules is healthy: verified field extraction, honest cadence, and the sample-event gate. The defense loses wherever the portfolio is a number rather than a set of contracts.
+
+## End-to-end trace: one notable, from raw event to closed ticket
+
+Follow one artifact: a suspicious scheduled task on a Tier-0 host through the full pipeline.
+
+1. Emission, "host action -> event": a 4698 lands in WinEventLog:Security with Task_Name, Creator, and command; the Windows add-on maps the fields -- the onboarding requirements said which fields had to survive this step.
+2. Ingest, "event -> index": the event is indexed into wineventlog with the sourcetype's field extractions intact; a broken add-on here produces the zero-alert failure that no search syntax error would ever reveal.
+3. Correlation, "index -> match": the UC-007 search runs on its 15-minute cron,
+4. Notable creation, "match -> queue item": the notable opens with host, Creator, Task_Name, command,.
+5. Triage, "queue item -> disposition": the analyst checks the runbook's first question (change ticket? known deployment account via lookup?) and resolves in the 12-minute window the design targeted.
+6. Closure, "disposition -> record": benign close with reason code, or escalation to incident; either way the disposition feeds the use case's health metrics.
+7. Review, "record -> tuning": firing rate, disposition distribution, and reason codes feed the quarterly point-value and threshold review -- closing the loop that keeps the tax priced.
+
+Steps 1-2 are where silent death lives, steps 5-6 are where the tax is actually paid, and step 7 is the only step most programs skip.
+
+## The same weakness, three tiers of "adversary"
+
+A script kiddie triggers UC-007 by running a downloaded PowerShell stager wrapped in schtasks.
+
+An organized intrusion set creates the task with schtasks using the SCCM service account's cloned context during a change window, with a command line that matches the benign deployment pattern -- the use case either does not fire or fires into the allowlist. The defenders' tell is not the rule firing but the lookup drifting: a deployment account appearing on hosts it never touched before.
+
+The advanced actor does not create a scheduled task at all -- they abuse an existing one. Task modification (4698's sibling event 4699/4692 paths), COM object hijacking of an already-running task, or simply waiting for the cadence gap between two cron runs. Nothing in UC-007's telemetry exists to see.
+
+## A detection rule for the detection pipeline itself
+
+The health search I attach to every use case -- the zero-alert detector, in SPL:
+
+```spl
+index=wineventlog EventCode=4698 earliest=-24h
+| stats count as events_24h
+| appendcols [| inputlookup uc_registry.csv | where uc="UC-007"
+  | fields expected_daily_min ]
+| where events_24h < expected_daily_min
+```
+
+The false-positive budget: this fires whenever the estate legitimately stops producing 4698s -- a holiday weekend with no change activity, a domain controller outage, an ingestion lag. The threshold comes from the uc_registry lookup, not from the search, so adjusting sensitivity is an auditable data change.
+
+## What I would hunt next
+
+Three adjacent surfaces. First, the lookup layer: every portfolio I audit has lookups -- asset criticality, deployment accounts, analyst allowlists -- that no one owns, and an attacker who can write to one owns the portfolio's judgment; I would hunt for lookup write access and change history before hunting for anything else. Second, the suppression memory: informal analyst suppressions, dashboard filters, and "we just ignore that one" habits are detection debt that exists in no system of record -- an interview-based audit of what analysts actually close without reading would map the real portfolio, and I expect the delta from the official one to be large. Third, cadence exploitation as a research topic: measuring, per use case, how much attacker freedom the cron schedule grants, then staggering crons adversarially -- the same search at jittered intervals is a materially different defensive posture, and nobody treats scheduling as an attacker-facing decision. The general instinct: treat the detection portfolio itself as an attack surface with its own threat model,
+
+
+
+
 Risk-based alerting is not about the points. It is about stating your assumptions about signal in writing, sizing them to your environment, and revisiting them before an adversary does it for you.
 
 The uncomfortable summary of two decades of correlation-search work: the searches were never the hard part, and neither is Splunk -- what is hard is keeping the contract between the data, the detection, and the analyst intact long after the go-live meeting, and that is exactly what the onboarding requirements, cadence rationales, notable contracts, and retirement notes in this collection exist to hold.
