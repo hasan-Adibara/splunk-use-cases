@@ -1,0 +1,24 @@
+# Lab: validate a Splunk use-case registry without a Splunk instance.
+# The POC is a pure-Python validator over a CSV fixture, so the compose file
+# only guarantees a clean python environment and a one-command run.
+#
+# One-shot setup (under 5 minutes):
+#   docker run --rm -v ${PWD}/..:/work -w /work python:3.11-slim \
+#     python v5-poc/splunk-use-cases-poc.py
+# Expected: [gate]/[fail] lines per use case, [tax] capacity line,
+#           [coverage] tactic coverage, [verdict] summary.
+#
+# Optional: point it at your own registry CSV from a real environment
+# (--registry my_uc.csv --capacity 600). Columns: uc, tactic, enabled,
+# notables_per_day, minutes_per_notable, expected_daily_min, spl.
+#
+# To reproduce the README's health search in a real Splunk (2+ hours, heavier
+# image): docker run -d -p 8000:8000 -e SPLUNK_START_ARGS=--accept-license
+#   -e SPLUNK_PASSWORD=changeme splunk/splunk:latest
+services:
+  uc-validator:
+    image: python:3.11-slim
+    working_dir: /work
+    volumes:
+      - ..:/work
+    command: python v5-poc/splunk-use-cases-poc.py
